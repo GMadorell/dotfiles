@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# lights-out: sleep the Mac after a delay or at a clock time, then exit.
+#
+#   lights-out [--dry-run] WHEN
+#
+# WHEN: a delay (45m, 45min, 1h45min, 2h, 22h) or a clock time (23:30, 7:10pm, 7pm; next occurrence).
+# Counts down against the wall clock. If the Mac slept on its own and wakes over a minute past
+# the target, it disarms instead of sleeping straight away. Ctrl-C disarms.
+set -euo pipefail
+
+late_grace=60
+
+usage() { sed -n '2,8s/^# \{0,1\}//p' "$0"; }
+
+# Prints the epoch seconds WHEN refers to, relative to NOW, or fails if it isn't understood.
+resolve_when() {
+  local t=$1 now=$2 h m target
+  t=$(tr '[:upper:]' '[:lower:]' <<<"${t// /}")
+  if [[ "$t" =~ ^(([0-9]+)(h|hr|hrs|hour|hours))?(([0-9]+)(m|min|mins|minute|minutes))?$ ]] &&
+    [ -n "${BASH_REMATCH[1]}${BASH_REMATCH[4]}" ]; then
+    h=$((10#${BASH_REMATCH[2]:-0})); m=$((10#${BASH_REMATCH[5]:-0}))
+    [ $((h + m)) -gt 0 ] || return 1
+    echo $((now + h * 3600 + m * 60))
+    return
+  fi
+  if [[ "$t" =~ ^([0-9]{1,2})(:([0-9]{2}))?(am|pm)?$ ]]; then
+    h=$((10#${BASH_REMATCH[1]})); m=$((10#${BASH_REMATCH[3]:-0}))
+    case "${BASH_REMATCH[4]}" in
+      am|pm) [ "$h" -ge 1 ] && [ "$h" -le 12 ] || return 1
+             h=$((h % 12)); [ "${BASH_REMATCH[4]}" = pm ] && h=$((h + 12)) ;;
+      *) [ -n "${BASH_REMATCH[2]}" ] && [ "$h" -le 23 ] || return 1 ;;
+    esac
+    [ "$m" -le 59 ] || return 1
+    target=$(date -j -r "$now" -v"${h}"H -v"${m}"M -v0S +%s)
+    [ "$target" -gt "$now" ] || target=$(date -j -r "$now" -v+1d -v"${h}"H -v"${m}"M -v0S +%s)
+    echo "$target"
+    return
+  fi
+  return 1
+}
+
+# 3725 -> 1h02m05s, 125 -> 2m05s, 5 -> 5s
+fmt_left() {
+  local s=$1
+  if [ "$s" -ge 3600 ]; then printf '%dh%02dm%02ds' $((s / 3600)) $((s % 3600 / 60)) $((s % 60))
+  elif [ "$s" -ge 60 ]; then printf '%dm%02ds' $((s / 60)) $((s % 60))
+  else printf '%ds' "$s"
+  fi
+}
+
+main() {
+  local dry_run=false when="" target now left
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dry-run) dry_run=true ;;
+      -h|--help) usage; exit 0 ;;
+      -*) usage >&2; exit 2 ;;
+      *) [ -z "$when" ] || { usage >&2; exit 2; }; when=$1 ;;
+    esac
+    shift
+  done
+  [ -n "$when" ] || { usage >&2; exit 2; }
+
+  target=$(resolve_when "$when" "$(date +%s)") ||
+    { echo "can't read '$when' (try 45min, 1h45min, 23:30, 11pm)" >&2; exit 2; }
+
+  trap 'echo; echo "disarmed"; exit 130' INT
+  trap 'echo; echo "disarmed"; exit 143' TERM
+
+  echo "lights out at $(date -r "$target" '+%a %H:%M')$($dry_run && echo ' (dry run)') — Ctrl-C to cancel"
+  local live=false; [ -t 1 ] && live=true
+  while true; do
+    now=$(date +%s)
+    left=$((target - now))
+    [ "$left" -gt 0 ] || break
+    $live && printf '\r\033[Kin %s' "$(fmt_left "$left")"
+    # Short naps against the wall clock: a sleeping Mac pauses `sleep` timers.
+    sleep 1 & wait $!  # backgrounded so signals are handled immediately
+  done
+  $live && printf '\r\033[K'
+
+  if [ $((now - target)) -gt "$late_grace" ]; then
+    echo "woke $(fmt_left $((now - target))) past $(date -r "$target" '+%H:%M') → disarmed"
+    exit 0
+  fi
+  if $dry_run; then
+    echo "→ would sleep (dry run)"
+  else
+    echo "→ sleeping"
+    pmset sleepnow
+  fi
+}
+
+[ "${BASH_SOURCE[0]}" != "$0" ] || main "$@"
