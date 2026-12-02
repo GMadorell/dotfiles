@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# herdr-sleep: wait until no herdr-managed Claude session is working, then sleep the Mac once and exit.
+# herdr-sleep: wait until Herdr's Claude and Codex sessions are quiet, then sleep the Mac once and exit.
 #
 #   herdr-sleep [--after TIME] [--dry-run] [--quiet-for SECONDS] [--interval SECONDS]
 #
@@ -68,10 +68,10 @@ command -v jq >/dev/null || { echo "jq not found on PATH" >&2; exit 1; }
 trap 'echo; echo "disarmed"; exit 130' INT
 trap 'echo "disarmed"; exit 143' TERM
 
-# Prints "<working count>\t<summary>" for claude agents, e.g. "2\t2 working, 3 idle".
+# Prints "<working count>\t<summary>" across Claude and Codex sessions.
 poll() {
   herdr agent list 2>/dev/null | jq -er '
-    [.result.agents[] | select(.agent == "claude") | .agent_status] as $s
+    [.result.agents[] | select(.agent == "claude" or .agent == "codex") | .agent_status] as $s
     | ($s | group_by(.) | map("\(length) \(.[0])") | join(", ")) as $summary
     | "\($s | map(select(. == "working")) | length)\t\(if $summary == "" then "no agents" else $summary end)"
   '
@@ -86,7 +86,7 @@ if [ -n "$after" ]; then
   done
 fi
 
-echo "armed: sleeping after ${quiet_for}s with no Claude session working (Ctrl-C to disarm)"
+echo "armed: sleeping after ${quiet_for}s with no Claude or Codex session working (Ctrl-C to disarm)"
 quiet_since=""
 last=""
 while true; do

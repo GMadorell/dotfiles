@@ -6,8 +6,8 @@ Hello! Welcome to where I store my configuration files!
 
 1. Clone the repo: `git clone git@github.com:GMadorell/dotfiles.git ~/.dotfiles`
 2. Install [RCM](https://github.com/thoughtbot/rcm): `brew tap thoughtbot/formulae && brew install rcm`
-3. Check what symlinks are going to be created: `lsrc`
-4. Create the symlinks: `rcup`
+3. Preview the links with `RCRC=~/.dotfiles/rcrc lsrc -I rcrc`.
+4. Install the links and select this repo's RCM settings with `RCRC=~/.dotfiles/rcrc rcup -I rcrc`.
 
 To track a new file/dir, move it into this repo and symlink it back with `mkrc $PATH` (add `-U` to
 link it undotted, e.g. `bin` -> `~/bin` per `UNDOTTED` in `rcrc`), then re-run `rcup`. `EXCLUDES` in
@@ -22,18 +22,25 @@ Some configuration files need extra work though!
 
 ### Zsh
 `~/.zshrc` forwards to `config/zsh/init.zsh`, which is synced as a single directory to
-`~/.config/zsh/` via `SYMLINK_DIRS`. See `config/zsh/CLAUDE.md` for its structure.
+`~/.config/zsh/` via `SYMLINK_DIRS`. See [the Zsh configuration guide](config/zsh/AGENTS.md).
 
 After running `rcup`, test with: `zsh -i -c "echo OK"` (should not error)
 
-### Claude skills (third-party)
-Skills from other repos are installed with [skills.sh](https://skills.sh) (`npx skills`), not committed.
-Only the lock file is tracked (`agents/.skill-lock.json` -> `~/.agents/.skill-lock.json`); the installed
-skill dirs under `claude/skills/` are gitignored.
+### Codex and Claude Code
 
-- Restore all on a new machine (after `rcup`): `skills_restore`
-- Add one: `npx skills add <owner/repo> -s <skill> -g -a claude-code`, then gitignore `claude/skills/<skill>/`
-- Update: `npx skills update -g`
+- `rcup` installs the shared global instructions from `codex/AGENTS.md` into
+  `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`.
+- Both tools discover the global `checkpoint` skill after `rcup` and the
+  repo-local `zsh-config` skill when launched in this checkout.
+- On first setup, run `rcup agents/.skill-lock.json` to link the hidden lock file,
+  then run `skills_restore` to install its third-party skills for both tools.
+  Use `npx skills update -g` to update them.
+- To add a third-party skill, run
+  `npx skills add <owner/repo> -s <skill> -g -a claude-code -a codex`.
+  Track the lock file change and ignore the installed entry under `claude/skills/<skill>`.
+
+Claude Code settings live in `claude/settings.json`. Codex keeps its own local
+configuration in `~/.codex/config.toml`.
 
 ### Brew
 Execute `brew bundle install Brewfile`, or `brew bundle dump` for exporting.
@@ -55,6 +62,8 @@ The vocabulary: **`hjkl` = direction**, **letter = verb** (`n` new, `x` close, `
 wezterm hides its tab bar by default since herdr draws its own chrome — `<leader> b` toggles it back
 along with the status line. Validate herdr's keymap after editing with `herdr server reload-config`
 (reports `applied` / `partial` plus per-binding diagnostics).
+
+`herdr-sleep` waits for both Claude Code and Codex sessions to stop working.
 
 ### Better touch tool
 Import inside the program (click on manage presets for exporting / importing).

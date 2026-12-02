@@ -10,5 +10,5 @@ lock="$HOME/.agents/.skill-lock.json"
 jq -r '.skills | to_entries[] | "\(.value.source)\t\(.key)"' "$lock" |
   while IFS=$'\t' read -r source skill; do
     echo "==> $skill ($source)"
-    npx -y skills@latest add "$source" -s "$skill" -g -a claude-code -y </dev/null
+    npx -y skills@latest add "$source" -s "$skill" -g -a claude-code -a codex -y </dev/null
   done

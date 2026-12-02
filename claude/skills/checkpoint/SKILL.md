@@ -7,9 +7,9 @@ description: Use when the user wants to save current session state to disk for r
 
 2. Resolve project root: `git rev-parse --show-toplevel` (fallback: cwd).
 
-3. `mkdir -p <project-root>/.claude/checkpoints/`. If `<project-root>/.gitignore` exists and doesn't already ignore `.claude/checkpoints/`, add it.
+3. Use `<project-root>/.agents/checkpoints/`, or keep using `<project-root>/.claude/checkpoints/` if the shared directory is absent and the legacy directory exists. Create the chosen directory. If the project has a `.gitignore` that doesn't already ignore it, add an entry for the chosen directory.
 
-4. Write `<project-root>/.claude/checkpoints/<YYYYMMDD-HHMM>-<slug>.md` (Write tool) with only the sections that have real content — omit empty ones:
+4. Write `<YYYYMMDD-HHMM>-<slug>.md` in that directory with only the sections that have real content. Omit empty ones:
 
    - **Goal** — what this session is working toward
    - **Progress** — what got done/decided/discovered

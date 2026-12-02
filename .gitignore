@@ -30,5 +30,7 @@ validation.md
 claude/skills/synced/
 claude/skills/.trash/
 
-# Claude skills installed by skills.sh (`npx skills`); tracked via agents/.skill-lock.json, restored by bin/skills_restore
+# Local checkpoints and skills restored from agents/.skill-lock.json
+.agents/checkpoints/
+.claude/checkpoints/
 claude/skills/handoff/

@@ -3,7 +3,7 @@ name: zsh-config
 description: Use when adding, splitting, or reorganizing files under config/zsh/ — conventions, testing, and module-split guidance.
 ---
 
-See `config/zsh/CLAUDE.md` for the directory layout first.
+See `config/zsh/AGENTS.md` for the directory layout first.
 
 ## Module conventions
 
