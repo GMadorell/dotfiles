@@ -60,10 +60,12 @@ execute=$(printf '%q %q %q %q' \
 # No -sound: herdr's ui.sound already plays the cue.
 # -execute only pokes the herdr socket; -activate raises the window.
 notify() {
+  # terminal-notifier strips a leading backslash after reading option values.
+  # Prefix pane text so macOS reads it literally, including brackets and dashes.
   local -a args=(
     -title "$title"
-    -subtitle "$subtitle"
-    -message "$message"
+    -subtitle "\\$subtitle"
+    -message "\\$message"
     -group "herdr-$pane_id"
     -activate "$wezterm_bundle_id"
     -execute "$execute"
@@ -79,7 +81,7 @@ lsregister=/System/Library/Frameworks/CoreServices.framework/Versions/A/Framewor
 #   1. Bad ad-hoc signature in the bottle -> UNUserNotificationCenter denies.
 #   2. `brew upgrade` moves the app to a new Cellar path; the old one stays
 #      registered and usernoted honors that ghost, refusing the live binary.
-# Runs only after a failed send.
+# Runs after a failed send except when the notifier rejected its arguments.
 repair() {
   local tn_bin tn_app path
   tn_bin="$(command -v terminal-notifier)" || return 0
@@ -103,13 +105,20 @@ repair() {
   sleep 1
 }
 
-if ! err=$(notify 2>&1); then
+if err=$(notify 2>&1); then
+  exit 0
+else
+  notify_status=$?
+fi
+if [[ "$notify_status" -ne 2 ]]; then
   repair
-  if ! err=$(notify 2>&1); then
-    # No click-to-jump: osascript notifications carry no action.
-    osascript -e "display notification \"$pane_id\" with title \"$title\"" \
-      >/dev/null 2>&1 || true
-    # Truncate: keep only the latest failure.
-    printf '%s %s\n' "$(date -Iseconds)" "$err" >"$state_dir/last-error"
+  if err=$(notify 2>&1); then
+    exit 0
   fi
 fi
+
+# AppleScript notifications carry no click action.
+osascript -e "display notification \"$pane_id\" with title \"$title\"" \
+  >/dev/null 2>&1 || true
+# Truncate: keep only the latest failure.
+printf '%s %s\n' "$(date -Iseconds)" "$err" >"$state_dir/last-error"
