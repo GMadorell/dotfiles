@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # Herdr hook: pane.agent_status_changed.
-# Click jumps to the pane; herdr's built-in toast only activates the terminal
-# app, not the agent.
 set -euo pipefail
 
 herdr="${HERDR_BIN_PATH:-$(command -v herdr)}"
@@ -23,51 +21,22 @@ case "$status" in
 esac
 title="$title — $pane_id"
 
-# Subtitle mirrors the sidebar's "workspace · tab" grouping so the notification
-# reads the same as the UI. Message uses the pane's terminal title (what you
-# named the task) instead of a static "click to jump" instruction.
-subtitle="$pane_id"
-message="Click to jump to this agent"
-if pane_json=$("$herdr" pane get "$pane_id" 2>/dev/null); then
-  workspace_id=$("$jq_bin" -r '.result.pane.workspace_id // empty' <<<"$pane_json")
-  tab_id=$("$jq_bin" -r '.result.pane.tab_id // empty' <<<"$pane_json")
-  terminal_title=$("$jq_bin" -r '.result.pane.terminal_title_stripped // empty' <<<"$pane_json")
-  workspace_label=""
-  tab_label=""
-  [[ -n "$workspace_id" ]] && workspace_label=$("$herdr" workspace get "$workspace_id" 2>/dev/null |
-    "$jq_bin" -r '.result.workspace.label // empty')
-  [[ -n "$tab_id" ]] && tab_label=$("$herdr" tab get "$tab_id" 2>/dev/null |
-    "$jq_bin" -r '.result.tab.label // empty')
-  if [[ -n "$workspace_label" && -n "$tab_label" ]]; then
-    subtitle="$workspace_label · $tab_label"
-  fi
-  [[ -n "$terminal_title" ]] && message="$terminal_title"
-fi
-
-# Resolve by name to survive a WezTerm reinstall. osascript is ~200ms: cache it.
-cache="$state_dir/wezterm-bundle-id"
-if [[ -s "$cache" ]]; then
-  wezterm_bundle_id=$(<"$cache")
-else
-  wezterm_bundle_id=$(osascript -e 'id of app "WezTerm"' 2>/dev/null || echo com.github.wez.wezterm)
-  echo "$wezterm_bundle_id" >"$cache"
-fi
+socket="${HERDR_SOCKET_PATH:-}"
+wezterm_socket="${WEZTERM_UNIX_SOCKET:-}"
+wezterm_pane="${WEZTERM_PANE:-}"
 
 # -execute runs under a shell with launchd's minimal PATH: absolute, %q-quoted.
-execute=$(printf '%q %q %q %q' \
-  "$plugin_dir/focus-pane.sh" "$herdr" "$jq_bin" "$pane_id")
+execute=$(printf '%q %q %q %q %q %q %q' \
+  "$plugin_dir/focus-pane.sh" "$herdr" "$jq_bin" "$pane_id" \
+  "$socket" "$wezterm_socket" "$wezterm_pane")
+session_key=$(printf '%s' "$socket" | cksum | cut -d ' ' -f 1)
 
 # No -sound: herdr's ui.sound already plays the cue.
-# -execute only pokes the herdr socket; -activate raises the window.
 notify() {
-  # terminal-notifier strips a leading backslash after reading option values.
-  # Prefix pane text so macOS reads it literally, including brackets and dashes.
   local -a args=(
     -title "$title"
-    -subtitle "\\$subtitle"
-    -message "\\$message"
-    -group "herdr-$pane_id"
-    -activate "$wezterm_bundle_id"
+    -message "Open agent in WezTerm"
+    -group "herdr-$session_key-$pane_id"
     -execute "$execute"
   )
   [[ -f "$icon" ]] && args+=(-contentImage "$icon")

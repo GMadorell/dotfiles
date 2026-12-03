@@ -80,6 +80,22 @@ along with the status line. Validate herdr's keymap after editing with `herdr se
 
 `herdr-sleep` waits for both Claude Code and Codex sessions to stop working.
 
+Smart Notify sends macOS alerts for local Herdr sessions. A click selects the
+WezTerm workspace and pane that launched that Herdr server, then focuses the
+agent on its original Herdr socket. Notification text omits terminal titles
+and workspace names so they stay out of Notification Center.
+
+For a remote Herdr session, add a machine-local `~/.config/herdr/remote-notify.json`
+with `{"target":"my-ssh-alias","workspace":"my-remote-workspace"}`. Use the same
+SSH target as `herdr --remote`, with the remote default Herdr session. Run `rcup`
+and load `~/Library/LaunchAgents/com.gmadorell.herdr-remote-notify.plist` as shown
+below. The watcher subscribes to live Herdr status events over a private SSH
+tunnel, including when the WezTerm view is detached. It reconnects after
+connection loss and skips offline events. For Coder SSH aliases, the watcher
+and notification clicks disable workspace autostart. Click an alert to reuse
+or reopen the remote Herdr view in the configured workspace and focus the agent.
+Watcher errors go to `~/.local/state/herdr-remote-notify.log`.
+
 ### Better touch tool
 Import inside the program (click on manage presets for exporting / importing).
 

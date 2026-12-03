@@ -1,4 +1,5 @@
 local wezterm = require("wezterm")
+local herdr_notifications = require("herdr_notifications")
 local pane_move = require("pane_move")
 
 local config = wezterm.config_builder()
@@ -79,6 +80,7 @@ wezterm.on("format-tab-title", function(tab, tabs, panes, config_opts, hover, ma
 end)
 
 wezterm.on("update-status", function(window, pane)
+  herdr_notifications.check_request(window, pane)
   -- pane_move rides on update-status to clean up its placeholder pane.
   pane_move.check_pending_cleanup(window, pane)
 

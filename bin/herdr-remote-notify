@@ -1,0 +1,296 @@
+#!/usr/bin/python3
+"""Watch one remote Herdr session from the Mac user session."""
+
+import asyncio
+from contextlib import asynccontextmanager
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+
+HOME = Path.home()
+CONFIG = HOME / ".config/herdr/remote-notify.json"
+QUEUE = HOME / ".local/state/herdr-wezterm"
+os.environ["PATH"] = f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+CODER_ENV = {"CODER_SSH_DISABLE_AUTOSTART": "true", "CODER_SSH_WAIT": "no"}
+SSH = ("/usr/bin/ssh", "-nT", "-oBatchMode=yes", "-oForwardAgent=no",
+       "-oForwardX11=no", "-oControlPath=none", "-oConnectTimeout=5",
+       "-oServerAliveInterval=10", "-oServerAliveCountMax=2")
+PANE_EVENTS = ("pane.created", "pane.closed", "pane.moved")
+
+
+class HerdrAPIError(RuntimeError):
+    pass
+
+
+def command(*args, timeout=15, env=None):
+    try:
+        result = subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{Path(args[0]).name} timed out") from None
+    if result.returncode:
+        raise RuntimeError(f"{Path(args[0]).name} exited {result.returncode}")
+    return result.stdout
+
+
+def remote_command(target, *args):
+    cli = 'PATH="$HOME/.local/bin:$PATH" herdr ' + shlex.join(args)
+    return command(*SSH, "--", target, cli, env={**os.environ, **CODER_ENV}, timeout=30)
+
+
+def socket_path(target):
+    status = remote_command(target, "status", "server")
+    for line in status.splitlines():
+        if line.startswith("socket: /"):
+            return line.removeprefix("socket: ")
+    raise RuntimeError("Remote Herdr did not report a running Unix socket")
+
+
+def decode(line):
+    if not line:
+        raise ConnectionError("Herdr event stream closed")
+    message = json.loads(line)
+    if "error" in message:
+        raise HerdrAPIError(message["error"]["code"])
+    return message
+
+
+@asynccontextmanager
+async def api(path, method, params):
+    reader, writer = await asyncio.open_unix_connection(path, limit=2**20)
+    try:
+        request = {"id": "remote-notify", "method": method, "params": params}
+        writer.write((json.dumps(request) + "\n").encode())
+        await writer.drain()
+        reply = decode(await asyncio.wait_for(reader.readline(), timeout=10))
+        yield reader, reply["result"]
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
+@asynccontextmanager
+async def subscribe(path, subscriptions):
+    async with api(path, "events.subscribe", {"subscriptions": subscriptions}) as (reader, _):
+        async def events():
+            while True:
+                yield decode(await reader.readline())
+
+        yield events()
+
+
+def notify(agent):
+    pane_id = agent["pane_id"]
+    if not re.fullmatch(r"[A-Za-z0-9:_-]+", pane_id):
+        raise ValueError("Invalid Herdr pane ID")
+    title = "Agent needs input" if agent["agent_status"] == "blocked" else "Agent finished"
+    execute = shlex.join((str(Path(__file__).resolve()), "--focus", pane_id))
+    command("terminal-notifier", "-title", title, "-message", f"Remote Herdr · {pane_id}",
+            "-group", "herdr-remote-" + pane_id,
+            "-execute", execute)
+
+
+def focus(config, pane_id):
+    if not re.fullmatch(r"[A-Za-z0-9:_-]+", pane_id):
+        raise ValueError("Invalid Herdr pane ID")
+    herdr = shutil.which("herdr")
+    if not herdr:
+        raise RuntimeError("Cannot find the local Herdr executable")
+
+    response = decode(remote_command(config["target"], "pane", "get", pane_id))
+    if "result" not in response:
+        raise RuntimeError("Remote Herdr did not find the target pane")
+    command("/usr/bin/open", "-b", "com.github.wez.wezterm")
+    for attempt in range(10):
+        try:
+            clients = json.loads(command("wezterm", "cli", "--no-auto-start",
+                                         "list-clients", "--format", "json"))
+            if clients:
+                break
+        except RuntimeError:
+            if attempt == 9:
+                raise
+        time.sleep(0.3)
+    else:
+        raise RuntimeError("WezTerm did not report a GUI client")
+
+    pid = min(clients, key=lambda client: tuple(client["idle_time"][unit] for unit in ("secs", "nanos")))["pid"]
+    QUEUE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=QUEUE, delete=False) as request:
+        json.dump(dict(time=time.time(), workspace=config["workspace"],
+                       target=config["target"], herdr=herdr,
+                       agent_pane_id=pane_id), request)
+    os.replace(request.name, QUEUE / f"{pid}.json")
+
+
+async def watch_session(path):
+    loop = asyncio.get_running_loop()
+    failed = loop.create_future()
+    panes = {}
+    clock_offset = time.time() - time.monotonic()
+
+    def check_awake():
+        if time.time() - time.monotonic() - clock_offset > 2:
+            raise ConnectionError("Mac resumed from sleep")
+
+    async def sleep_watch():
+        while True:
+            await asyncio.sleep(5)
+            check_awake()
+
+    async def watch_pane(pane_id, initial_status):
+        subscription = {"type": "pane.agent_status_changed", "pane_id": pane_id}
+        saw_work = initial_status == "working"
+        try:
+            async with subscribe(path, [subscription]) as events:
+                async for event in events:
+                    check_awake()
+                    data = event["data"]
+                    status = data["agent_status"]
+                    if status == "working":
+                        saw_work = True
+                    if status in {"idle", "done"}:
+                        # A blocker can disappear before the agent has done any work.
+                        worked = saw_work
+                        saw_work = False
+                        if not worked:
+                            continue
+                        try:
+                            async with api(path, "agent.get", {"target": pane_id}) as (_, result):
+                                agent = result["agent"]
+                            if agent.get("completion_seq") != agent["state_change_seq"]:
+                                continue
+                        except HerdrAPIError as error:
+                            if str(error) in {"not_found", "agent_not_found", "pane_not_found"}:
+                                continue
+                            raise
+                        check_awake()
+                    elif status != "blocked":
+                        continue
+                    try:
+                        await asyncio.to_thread(notify, data)
+                    except (RuntimeError, OSError, ValueError):
+                        print("Could not display remote Herdr notification", file=sys.stderr, flush=True)
+        except HerdrAPIError as error:
+            if str(error) not in {"not_found", "pane_not_found"}:
+                raise
+
+    def start(coroutine):
+        task = asyncio.create_task(coroutine)
+
+        def propagate_error(finished):
+            if not finished.cancelled() and finished.exception() is not None and not failed.done():
+                failed.set_exception(finished.exception())
+
+        task.add_done_callback(propagate_error)
+        return task
+
+    def add(pane):
+        pane_id = pane["pane_id"]
+        if pane_id not in panes:
+            panes[pane_id] = start(watch_pane(pane_id, pane.get("agent_status")))
+
+    def remove(pane_id):
+        task = panes.pop(pane_id, None)
+        if task:
+            task.cancel()
+
+    async def watch_topology(events):
+        async for event in events:
+            data = event["data"]
+            match_type = data["type"]
+            if match_type == "pane_closed":
+                remove(data["pane_id"])
+            elif match_type == "pane_moved":
+                old_id = data["previous_pane_id"]
+                new_id = data["pane"]["pane_id"]
+                if old_id != new_id:
+                    remove(old_id)
+                    add(data["pane"])
+            elif match_type == "pane_created":
+                add(data["pane"])
+
+    async with subscribe(path, [{"type": event} for event in PANE_EVENTS]) as events:
+        async with api(path, "pane.list", {}) as (_, result):
+            for pane in result["panes"]:
+                add(pane)
+        topology = start(watch_topology(events))
+        sleep = start(sleep_watch())
+        try:
+            await failed
+        finally:
+            tasks = [topology, sleep, *panes.values()]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def watch(config):
+    remote_path = None
+    last_error = None
+    delay = 2
+    while True:
+        started = time.monotonic()
+        try:
+            if remote_path is None:
+                remote_path = await asyncio.to_thread(socket_path, config["target"])
+            with tempfile.TemporaryDirectory(prefix="herdr-notify-", dir="/tmp") as directory:
+                path = Path(directory) / "api.sock"
+                tunnel = await asyncio.create_subprocess_exec(
+                    *SSH, "-N", "-oExitOnForwardFailure=yes", "-L", f"{path}:{remote_path}",
+                    "--", config["target"], env={**os.environ, **CODER_ENV},
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                try:
+                    for _ in range(100):
+                        if path.exists():
+                            break
+                        if tunnel.returncode is not None:
+                            raise ConnectionError("SSH could not open the Herdr tunnel")
+                        await asyncio.sleep(0.2)
+                    else:
+                        raise ConnectionError("SSH tunnel setup timed out")
+                    await watch_session(str(path))
+                finally:
+                    if tunnel.returncode is None:
+                        tunnel.terminate()
+                    await tunnel.wait()
+        except (OSError, RuntimeError, ValueError, KeyError, asyncio.TimeoutError) as error:
+            message = ("Remote Herdr connection timed out"
+                       if isinstance(error, asyncio.TimeoutError) else str(error))
+            if message != last_error:
+                print(message, file=sys.stderr, flush=True)
+                last_error = message
+        if time.monotonic() - started >= 60:
+            delay = 2
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 60)
+
+
+def main():
+    if len(sys.argv) == 1 and not CONFIG.exists():
+        return
+    config = json.loads(CONFIG.read_text())
+    if len(sys.argv) == 3 and sys.argv[1] == "--focus":
+        focus(config, sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--select":
+        pane_id = sys.argv[2]
+        if not re.fullmatch(r"[A-Za-z0-9:_-]+", pane_id):
+            raise ValueError("Invalid Herdr pane ID")
+        decode(remote_command(config["target"], "agent", "focus", pane_id))
+    elif len(sys.argv) == 1:
+        asyncio.run(watch(config))
+    else:
+        sys.exit("Usage: herdr-remote-notify [--focus PANE_ID]")
+
+
+if __name__ == "__main__":
+    main()
