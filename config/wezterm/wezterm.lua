@@ -1,3 +1,9 @@
+-- Pastor WezTerm bridge
+do
+  local bridge = loadfile(require("wezterm").home_dir .. "/Library/Application Support/Pastor/pastor.lua")
+  if bridge then bridge() end
+end
+
 local wezterm = require("wezterm")
 local herdr_notifications = require("herdr_notifications")
 local pane_move = require("pane_move")
