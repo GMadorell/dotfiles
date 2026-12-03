@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 
 
@@ -41,7 +42,8 @@ def shorten(text, max_length):
 def herdr_get(path, kind, item_id):
     if not path or not item_id:
         return {}
-    request = {"id": "alert", "method": f"{kind}.get", "params": {f"{kind}_id": item_id}}
+    target = "target" if kind == "agent" else f"{kind}_id"
+    request = {"id": "alert", "method": f"{kind}.get", "params": {target: item_id}}
     try:
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(0.4)
@@ -51,6 +53,16 @@ def herdr_get(path, kind, item_id):
                 return json.loads(stream.readline(1024 * 1024)).get("result", {}).get(kind, {})
     except (OSError, ValueError):
         return {}
+
+
+def codex_completion(path, pane_id):
+    agent = herdr_get(path, "agent", pane_id)
+    if agent.get("agent") != "codex" or agent.get("agent_status") not in {"idle", "done"}:
+        return None
+    completion = agent.get("completion_seq")
+    if completion == agent.get("state_change_seq"):
+        return completion
+    return None
 
 
 def wezterm_workspace():
@@ -132,9 +144,19 @@ def main():
     if event.get("agent_status") not in {"blocked", "done", "idle"}:
         return 0
 
+    pane_id = event.get("pane_id")
+    pane = herdr_get(args.socket, "pane", pane_id)
+    agent_id = event.get("agent") or pane.get("agent")
+    check_completion = agent_id == "codex" and event["agent_status"] in {"idle", "done"}
+    if check_completion:
+        completion = codex_completion(args.socket, pane_id)
+        if completion is None:
+            return 0
+        # A screen redraw can briefly look like a completed Codex turn.
+        time.sleep(2)
+
     outer = args.workspace or wezterm_workspace()
     display_outer = "Main" if outer == "default" else clean(outer)
-    pane = herdr_get(args.socket, "pane", event.get("pane_id"))
     workspace = herdr_get(args.socket, "workspace", pane.get("workspace_id") or event.get("workspace_id"))
     tab = herdr_get(args.socket, "tab", pane.get("tab_id"))
     title, subtitle, message = banner(event, pane, display_outer or "Local Herdr",
@@ -146,6 +168,8 @@ def main():
                "-message", "\\" + message, "-group", args.group, "-execute", args.execute]
     if badge.is_file():
         command.extend(["-contentImage", str(badge)])
+    if check_completion and codex_completion(args.socket, pane_id) != completion:
+        return 0
     return subprocess.run(command, stdout=subprocess.DEVNULL).returncode
 
 
