@@ -1,3 +1,3 @@
-EXCLUDES="jetbrains better-touch-tool iterm2 README.md ./AGENTS.md ./CLAUDE.md vimium Brewfile rcrc crontab"
+EXCLUDES="jetbrains better-touch-tool iterm2 README.md ./AGENTS.md ./CLAUDE.md vimium Brewfile rcrc crontab codex/config.example.toml codex/config.toml"
 UNDOTTED="bin Library"
-SYMLINK_DIRS="nvim mpv wezterm bin claude/skills agents/skills/checkpoint zsh"
+SYMLINK_DIRS="nvim mpv wezterm bin claude/skills agents/skills/* zsh"

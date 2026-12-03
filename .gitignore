@@ -30,7 +30,12 @@ validation.md
 claude/skills/synced/
 claude/skills/.trash/
 
-# Local checkpoints and skills restored from agents/.skill-lock.json
+# Local agent state and checkpoints
+/.codex/
+/codex/*
+!/codex/AGENTS.md
+!/codex/config.example.toml
+/.claude/settings.local.json
+/claude/.credentials.json
 .agents/checkpoints/
 .claude/checkpoints/
-claude/skills/handoff/

@@ -7,7 +7,7 @@ description: Use when the user wants to save current session state to disk for r
 
 2. Resolve project root: `git rev-parse --show-toplevel` (fallback: cwd).
 
-3. Use `<project-root>/.agents/checkpoints/`, or keep using `<project-root>/.claude/checkpoints/` if the shared directory is absent and the legacy directory exists. Create the chosen directory. If the project has a `.gitignore` that doesn't already ignore it, add an entry for the chosen directory.
+3. Use `<project-root>/.agents/checkpoints/`, or keep using `<project-root>/.claude/checkpoints/` if the shared directory is absent and the legacy directory exists. In a Git repository, verify the candidate file is untracked and ignored before writing. If needed, use the repository's local `info/exclude` file in the directory reported by `git rev-parse --git-common-dir`. If the checkpoint cannot be kept out of version control, use a private directory outside the repository.
 
 4. Write `<YYYYMMDD-HHMM>-<slug>.md` in that directory with only the sections that have real content. Omit empty ones:
 
@@ -18,6 +18,6 @@ description: Use when the user wants to save current session state to disk for r
    - **Relevant paths** — files/refs needed to resume
    - **Decisions** — choices made and why (only if not obvious from a diff/commit)
 
-   Rules: bullets/fragments, not prose. Don't restate what's recoverable from code, git log, or diffs — capture only what isn't. Target ~1 screen; if it's growing longer, cut.
+   Use short bullets for context that cannot be recovered from code, Git history, or diffs. Aim for one screen. Omit credentials, personal details, and raw session transcripts.
 
 5. Output the file path and a 1-line TL;DR. Resuming later is manual: user pastes the path into the next session.

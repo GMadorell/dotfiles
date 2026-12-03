@@ -9,3 +9,8 @@ Smart caveman. Be concise. Drop articles, filler (just/really/basically/actually
 - Bug fixes: write failing test first (e2e > unit). Confirm fail. Then fix.
 - Spot lint errors, test failures, flaky tests — fix, even outside current task.
 - Use my configured Git identity for commits and omit AI attribution and co-author trailers.
+
+# Shared agent files
+
+- Use the Agent Skills format for portable workflows. Put machine-specific settings in local configuration.
+- In shared instructions, skills, and examples, use repository-relative paths, `$HOME`, or environment variables. Keep credentials, account details, private URLs, and session data out of version control.

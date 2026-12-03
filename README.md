@@ -28,19 +28,34 @@ After running `rcup`, test with: `zsh -i -c "echo OK"` (should not error)
 
 ### Codex and Claude Code
 
-- `rcup` installs the shared global instructions from `codex/AGENTS.md` into
-  `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`.
-- Both tools discover the global `checkpoint` skill after `rcup` and the
-  repo-local `zsh-config` skill when launched in this checkout.
-- On first setup, run `rcup agents/.skill-lock.json` to link the hidden lock file,
-  then run `skills_restore` to install its third-party skills for both tools.
-  Use `npx skills update -g` to update them.
-- To add a third-party skill, run
-  `npx skills add <owner/repo> -s <skill> -g -a claude-code -a codex`.
-  Track the lock file change and ignore the installed entry under `claude/skills/<skill>`.
+`rcup` installs the shared global [AGENTS.md](codex/AGENTS.md) as
+`~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`. This checkout has its own
+[AGENTS.md](AGENTS.md), which [CLAUDE.md](CLAUDE.md) imports.
 
-Claude Code settings live in `claude/settings.json`. Codex keeps its own local
-configuration in `~/.codex/config.toml`.
+- Put global skills in `agents/skills/<name>/SKILL.md`. Add a relative symlink at
+  `claude/skills/<name>` pointing to `../../agents/skills/<name>`. Run `rcup` to
+  link the new skill into `~/.agents/skills`, which Codex reads. Claude reads it
+  through the existing `~/.claude/skills` link. The `checkpoint` and `handoff`
+  skills use this layout.
+- Put repo-only skills in `.agents/skills/<name>/SKILL.md`. Link them from
+  `.claude/skills/<name>` as shown by `zsh-config`. Other agents can use the same
+  skill source if they support the [Agent Skills format](https://agentskills.io/specification).
+  For hosted sessions, make the skill available through the checked-out project or the
+  service's skill installation.
+- Use `name` and `description` in shared skill frontmatter, and keep supporting
+  files relative to the skill directory. Keep credentials, account details, private
+  paths, and session output out of tracked files.
+- To restore third-party skills, link the hidden lock file with
+  `rcup agents/.skill-lock.json`, then run `skills_restore`. To add a third-party
+  skill, use `npx skills add <owner/repo> -s <skill> -g -a claude-code -a codex`.
+  Track its lock entry and ignore the installed copy under `claude/skills/<skill>`.
+
+Portable Claude Code settings live in [claude/settings.json](claude/settings.json).
+Register private marketplaces in the local Claude installation. Codex's active
+configuration lives in `~/.codex/config.toml`. Merge the `[tui]` keys from
+[codex/config.example.toml](codex/config.example.toml) into it to set up the footer.
+The footer shows the available usage limits once Codex has fetched them. Use
+`/status` for the context window size, token counts, and limit reset times.
 
 ### Brew
 Execute `brew bundle install Brewfile`, or `brew bundle dump` for exporting.
