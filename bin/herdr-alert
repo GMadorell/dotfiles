@@ -1,0 +1,153 @@
+#!/usr/bin/python3
+"""Render a local or remote Herdr event as a macOS notification."""
+
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import unicodedata
+
+
+PALETTE = (
+    "#296575", "#5446AA", "#843B71", "#87552C", "#335F38", "#904553",
+    "#465683", "#3E579D", "#7350A2", "#357261", "#8B4340", "#555E72",
+)
+GLYPHS = {
+    "blocked": '<path d="M64 39v26"/><circle cx="64" cy="87" r="5" fill="white" stroke="none"/>',
+    "done": '<path d="m43 64 14 14 28-29"/>',
+}
+AGENT_NAMES = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode",
+               "copilot": "Copilot", "gemini": "Gemini"}
+
+
+def clean(value):
+    if not isinstance(value, str):
+        return ""
+    value = "".join(" " if unicodedata.category(char).startswith("C") else char for char in value)
+    return " ".join(value.split())
+
+
+def shorten(text, max_length):
+    return text if len(text) <= max_length else text[:max_length - 1].rstrip() + "…"
+
+
+def herdr_get(path, kind, item_id):
+    if not path or not item_id:
+        return {}
+    request = {"id": "alert", "method": f"{kind}.get", "params": {f"{kind}_id": item_id}}
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(0.4)
+            client.connect(path)
+            client.sendall((json.dumps(request) + "\n").encode())
+            with client.makefile("rb") as stream:
+                return json.loads(stream.readline(1024 * 1024)).get("result", {}).get(kind, {})
+    except (OSError, ValueError):
+        return {}
+
+
+def wezterm_workspace():
+    pane_id = os.environ.get("WEZTERM_PANE")
+    if not pane_id or not os.environ.get("WEZTERM_UNIX_SOCKET"):
+        return ""
+    try:
+        reply = subprocess.check_output(["wezterm", "cli", "--no-auto-start", "list", "--format", "json"],
+                                        stderr=subprocess.DEVNULL, timeout=1)
+        return next((pane["workspace"] for pane in json.loads(reply)
+                     if str(pane["pane_id"]) == pane_id), "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+
+
+def banner(event, pane, outer, workspace, tab):
+    agent_id = clean(event.get("agent") or pane.get("agent"))
+    agent = AGENT_NAMES.get(agent_id.lower()) or clean(event.get("display_agent") or pane.get("display_agent"))
+    agent = shorten(agent or agent_id or "Agent", 24)
+    status = "needs input" if event["agent_status"] == "blocked" else "finished"
+    context = []
+    for label in (outer, workspace, tab):
+        label = clean(label)
+        if label and label.casefold() not in {part.casefold() for part in context}:
+            context.append(label)
+    title = f"{agent} {status}"
+    subtitle = shorten(" › ".join(context), 72)
+    for value in (pane.get("label"), event.get("title"), pane.get("title"), pane.get("terminal_title_stripped")):
+        task = clean(value)
+        if task.startswith("/") and " " not in task:
+            task = Path(task).name
+        if task and task.casefold() not in {part.casefold() for part in [agent, agent_id, *context]}:
+            return title, subtitle, shorten(task, 96)
+    return title, subtitle, "Open in WezTerm"
+
+
+def artwork(workspace, status):
+    index = sha256(workspace.encode()).digest()[0] % len(PALETTE)
+    state = Path.home() / ".local/state/herdr-wezterm"
+    directory = state / "artwork"
+    destination = directory / f"v1-{index}-{status}.png"
+    if destination.is_file():
+        return destination
+
+    renderer = shutil.which("magick")
+    if renderer:
+        state.mkdir(parents=True, exist_ok=True, mode=0o700)
+        directory.mkdir(exist_ok=True, mode=0o700)
+        accent = PALETTE[index]
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect x="4" y="4" width="120" height="120" rx="29" fill="{accent}"/>
+  <rect x="5" y="5" width="118" height="118" rx="28" fill="none" stroke="white" stroke-opacity=".22" stroke-width="2"/>
+  <circle cx="64" cy="64" r="38" fill="white" fill-opacity=".13"/>
+  <g fill="none" stroke="white" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">{GLYPHS[status]}</g>
+</svg>"""
+        try:
+            with tempfile.TemporaryDirectory(dir=directory) as temporary:
+                image = Path(temporary) / "badge.png"
+                subprocess.run([renderer, "-background", "none", "svg:-", f"PNG32:{image}"],
+                               input=svg, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=3, check=True)
+                image.replace(destination)
+            return destination
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return (Path(__file__).resolve().parent.parent / "config/herdr/plugins/smart-notify/icons"
+            / f"{status}.png")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--socket", default="")
+    parser.add_argument("--workspace")
+    parser.add_argument("--group", required=True)
+    parser.add_argument("--execute", required=True)
+    args = parser.parse_args()
+    payload = json.load(sys.stdin)
+    event = payload.get("data", payload)
+    if event.get("agent_status") not in {"blocked", "done", "idle"}:
+        return 0
+
+    outer = args.workspace or wezterm_workspace()
+    display_outer = "Main" if outer == "default" else clean(outer)
+    pane = herdr_get(args.socket, "pane", event.get("pane_id"))
+    workspace = herdr_get(args.socket, "workspace", pane.get("workspace_id") or event.get("workspace_id"))
+    tab = herdr_get(args.socket, "tab", pane.get("tab_id"))
+    title, subtitle, message = banner(event, pane, display_outer or "Local Herdr",
+                                      workspace.get("label"), tab.get("label"))
+    status = "blocked" if event["agent_status"] == "blocked" else "done"
+    badge = artwork(outer or workspace.get("label") or "local", status)
+    # NSUserDefaults treats unescaped leading punctuation as property-list syntax.
+    command = ["terminal-notifier", "-title", "\\" + title, "-subtitle", "\\" + subtitle,
+               "-message", "\\" + message, "-group", args.group, "-execute", args.execute]
+    if badge.is_file():
+        command.extend(["-contentImage", str(badge)])
+    return subprocess.run(command, stdout=subprocess.DEVNULL).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

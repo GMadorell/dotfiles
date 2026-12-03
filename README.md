@@ -82,8 +82,9 @@ along with the status line. Validate herdr's keymap after editing with `herdr se
 
 Smart Notify sends macOS alerts for local Herdr sessions. A click selects the
 WezTerm workspace and pane that launched that Herdr server, then focuses the
-agent on its original Herdr socket. Notification text omits terminal titles
-and workspace names so they stay out of Notification Center.
+agent on its original Herdr socket. Alerts name the agent and workspace and
+show the pane label or terminal title when available. A workspace-colored
+badge distinguishes completed work from requests for input.
 
 For a remote Herdr session, add a machine-local `~/.config/herdr/remote-notify.json`
 with `{"target":"my-ssh-alias","workspace":"my-remote-workspace"}`. Use the same

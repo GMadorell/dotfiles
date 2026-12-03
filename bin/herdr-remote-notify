@@ -30,9 +30,9 @@ class HerdrAPIError(RuntimeError):
     pass
 
 
-def command(*args, timeout=15, env=None):
+def command(*args, timeout=15, env=None, input_text=None):
     try:
-        result = subprocess.run(args, text=True, stdout=subprocess.PIPE,
+        result = subprocess.run(args, text=True, input=input_text, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"{Path(args[0]).name} timed out") from None
@@ -87,15 +87,14 @@ async def subscribe(path, subscriptions):
         yield events()
 
 
-def notify(agent):
+def notify(path, workspace, agent):
     pane_id = agent["pane_id"]
     if not re.fullmatch(r"[A-Za-z0-9:_-]+", pane_id):
         raise ValueError("Invalid Herdr pane ID")
-    title = "Agent needs input" if agent["agent_status"] == "blocked" else "Agent finished"
     execute = shlex.join((str(Path(__file__).resolve()), "--focus", pane_id))
-    command("terminal-notifier", "-title", title, "-message", f"Remote Herdr · {pane_id}",
-            "-group", "herdr-remote-" + pane_id,
-            "-execute", execute)
+    command(str(HOME / "bin/herdr-alert"), "--socket", path, "--workspace", workspace,
+            "--group", "herdr-remote-" + pane_id, "--execute=" + execute,
+            input_text=json.dumps(agent))
 
 
 def focus(config, pane_id):
@@ -131,7 +130,7 @@ def focus(config, pane_id):
     os.replace(request.name, QUEUE / f"{pid}.json")
 
 
-async def watch_session(path):
+async def watch_session(path, workspace):
     loop = asyncio.get_running_loop()
     failed = loop.create_future()
     panes = {}
@@ -176,7 +175,7 @@ async def watch_session(path):
                     elif status != "blocked":
                         continue
                     try:
-                        await asyncio.to_thread(notify, data)
+                        await asyncio.to_thread(notify, path, workspace, data)
                     except (RuntimeError, OSError, ValueError):
                         print("Could not display remote Herdr notification", file=sys.stderr, flush=True)
         except HerdrAPIError as error:
@@ -258,7 +257,7 @@ async def watch(config):
                         await asyncio.sleep(0.2)
                     else:
                         raise ConnectionError("SSH tunnel setup timed out")
-                    await watch_session(str(path))
+                    await watch_session(str(path), config["workspace"])
                 finally:
                     if tunnel.returncode is None:
                         tunnel.terminate()

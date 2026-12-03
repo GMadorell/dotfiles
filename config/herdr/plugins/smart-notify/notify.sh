@@ -15,8 +15,8 @@ pane_id=$("$jq_bin" -r '.data.pane_id // empty' <<<"$HERDR_PLUGIN_EVENT_JSON")
 [[ "$pane_id" =~ ^[A-Za-z0-9:_-]+$ ]] || exit 0
 
 case "$status" in
-  blocked) title="Agent needs input"; icon="$plugin_dir/icons/blocked.png" ;;
-  done)    title="Agent finished"; icon="$plugin_dir/icons/done.png" ;;
+  blocked) title="Agent needs input" ;;
+  done)    title="Agent finished" ;;
   *)       exit 0 ;;
 esac
 title="$title — $pane_id"
@@ -33,14 +33,8 @@ session_key=$(printf '%s' "$socket" | cksum | cut -d ' ' -f 1)
 
 # No -sound: herdr's ui.sound already plays the cue.
 notify() {
-  local -a args=(
-    -title "$title"
-    -message "Open agent in WezTerm"
-    -group "herdr-$session_key-$pane_id"
-    -execute "$execute"
-  )
-  [[ -f "$icon" ]] && args+=(-contentImage "$icon")
-  terminal-notifier "${args[@]}" >/dev/null
+  "$HOME/bin/herdr-alert" --socket "$socket" --group "herdr-$session_key-$pane_id" \
+    --execute="$execute" <<<"$HERDR_PLUGIN_EVENT_JSON"
 }
 
 lsregister=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister
