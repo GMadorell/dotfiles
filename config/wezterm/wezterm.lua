@@ -173,6 +173,19 @@ end
 
 config.leader = { key = "Space", mods = "OPT", timeout_milliseconds = 2000 }
 
+local workspace_switcher = act.ShowLauncherArgs({ flags = "FUZZY|WORKSPACES" })
+local plugin_loaded, workspace_manager = pcall(wezterm.plugin.require,
+  "https://github.com/ryanmsnyder/workspace-manager.wezterm")
+if plugin_loaded then
+  workspace_manager.get_choices = false
+  workspace_manager.switcher_keys = { delete = false, new = false, new_at_path = false, rename = false }
+  -- Register the picker's key table before setting our own global bindings.
+  workspace_manager.apply_to_config(config)
+  workspace_switcher = workspace_manager.workspace_switcher()
+else
+  wezterm.log_warn("Workspace manager unavailable: " .. tostring(workspace_manager))
+end
+
 config.keys = {
   -- Direction: focus pane
   { mods = "LEADER",       key = "h", action = act.ActivatePaneDirection("Left") },
@@ -233,7 +246,7 @@ config.keys = {
   -- Verb: f = find
   { mods = "LEADER",          key = "f",   action = act.ShowLauncherArgs({ flags = "FUZZY|TABS|WORKSPACES" }) },
   { mods = "LEADER|CTRL",     key = "f",   action = act.ShowLauncherArgs({ flags = "FUZZY|TABS" }) },
-  { mods = "LEADER|CTRL|ALT", key = "f",   action = act.ShowLauncherArgs({ flags = "FUZZY|WORKSPACES" }) },
+  { mods = "LEADER|CTRL|ALT", key = "f",   action = workspace_switcher },
 
   -- Verb: z = zoom
   { mods = "LEADER",            key = "z", action = act.TogglePaneZoomState },
@@ -264,16 +277,16 @@ config.keys = {
 
 -- Resize mode: prefix+g enters it, hjkl grows/shrinks the focused pane,
 -- Escape/Enter exits. Mirrors herdr's resize_mode.
-config.key_tables = {
-  resize_pane = {
-    { key = "h",      action = act.AdjustPaneSize({ "Left", 5 }) },
-    { key = "j",      action = act.AdjustPaneSize({ "Down", 5 }) },
-    { key = "k",      action = act.AdjustPaneSize({ "Up", 5 }) },
-    { key = "l",      action = act.AdjustPaneSize({ "Right", 5 }) },
-    { key = "Escape", action = "PopKeyTable" },
-    { key = "Enter",  action = "PopKeyTable" },
-  },
+local key_tables = config.key_tables or {}
+key_tables.resize_pane = {
+  { key = "h",      action = act.AdjustPaneSize({ "Left", 5 }) },
+  { key = "j",      action = act.AdjustPaneSize({ "Down", 5 }) },
+  { key = "k",      action = act.AdjustPaneSize({ "Up", 5 }) },
+  { key = "l",      action = act.AdjustPaneSize({ "Right", 5 }) },
+  { key = "Escape", action = "PopKeyTable" },
+  { key = "Enter",  action = "PopKeyTable" },
 }
+config.key_tables = key_tables
 
 -- Switch tabs by index, mirroring herdr's `prefix + 1..9`.
 for i = 1, 9 do
