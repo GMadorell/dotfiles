@@ -1,5 +1,9 @@
 onboarding = false
 
+[terminal]
+default_shell = "zsh"
+shell_mode = "login"
+
 [experimental]
 kitty_graphics = true
 

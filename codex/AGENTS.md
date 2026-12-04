@@ -9,6 +9,7 @@ Smart caveman. Be concise. Drop articles, filler (just/really/basically/actually
 - Bug fixes: write failing test first (e2e > unit). Confirm fail. Then fix.
 - Spot lint errors, test failures, flaky tests — fix, even outside current task.
 - Use my configured Git identity for commits and omit AI attribution and co-author trailers.
+- When returning a file whose path the user may need to copy, always include its full absolute path in a separate inline code span, even when providing a clickable link.
 
 # Shared agent files
 
