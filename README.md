@@ -178,12 +178,12 @@ Add Script Directory → `~/bin/raycast`.
 Copy an absolute remote path or a `file:///` link, then run **Preview Remote File** from Raycast
 search. If the clipboard has no supported path, paste it into the dialog that opens.
 
-To move a file, copy its absolute or `~/` remote path and run **Import Remote File**. Choose the
-destination folder in the Mac folder picker. The import preserves the filename, saves the copy
-with owner-only permissions, and removes the remote original after verifying the copy. If the
-destination name is already taken, choose a different folder.
+Copy an absolute or `~/` remote path, run **Copy Remote File** to keep the remote original or
+**Import Remote File (Move & Remove)** to remove it after verifying the local copy, then choose a
+destination folder. Both commands preserve the filename and save the file with owner-only
+permissions. If the destination name is already taken, choose a different folder.
 
-Both commands use the SSH target from `~/.config/herdr/remote-notify.json`. To choose a different
+All three commands use the SSH target from `~/.config/herdr/remote-notify.json`. To choose a different
 target or set one without Herdr, put your SSH alias on one line in `~/.config/ssh-preview/host`.
 Run SSH from a terminal first if the host needs an interactive authentication or host-key prompt.
 

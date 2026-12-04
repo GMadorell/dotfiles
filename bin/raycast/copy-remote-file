@@ -1,0 +1,10 @@
+#!/bin/bash
+# @raycast.schemaVersion 1
+# @raycast.title Copy Remote File
+# @raycast.mode silent
+# @raycast.icon 📄
+# @raycast.packageName SSH Utils
+# @raycast.description Copy a remote file to this Mac and keep the SSH original
+
+source "${BASH_SOURCE[0]%/*}/.transfer-remote-file"
+transfer_remote_file copy 'Copy Remote File'
