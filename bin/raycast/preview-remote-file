@@ -1,0 +1,19 @@
+#!/bin/bash
+# @raycast.schemaVersion 1
+# @raycast.title Preview Remote File
+# @raycast.mode silent
+# @raycast.icon 🖼️
+# @raycast.packageName SSH Utils
+# @raycast.description Open a remote HTML report or image from the clipboard
+
+source "${BASH_SOURCE[0]%/*}/.remote-file"
+
+check_preview_source() {
+  "$preview" --check "$1" >/dev/null 2>&1
+}
+
+preview="$HOME/bin/ssh-preview"
+[[ -x $preview ]] || fail 'Install ssh-preview in ~/bin first.'
+read_ssh_target
+read_remote_source 'Preview Remote File' check_preview_source
+SSH_ASKPASS_REQUIRE=never exec "$preview" "$source" </dev/null 2>&1

@@ -1,0 +1,82 @@
+#!/bin/bash
+
+usage() {
+  printf "Usage: ssh-preview [--check] 'ssh-alias:/absolute/path/to/file'\n"
+}
+
+fail() {
+  printf 'ssh-preview: %s\n' "$1" >&2
+  exit 1
+}
+
+if [[ $# == 1 && $1 == --help ]]; then
+  usage
+  exit 0
+fi
+
+check_only=false
+if [[ $1 == --check ]]; then
+  check_only=true
+  shift
+fi
+
+if [[ $# != 1 || $1 != *:/* ]]; then
+  usage >&2
+  exit 2
+fi
+
+host=${1%%:*}
+remote_path=${1#*:}
+if [[ ! $host =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ || $remote_path != /* ]]; then
+  usage >&2
+  exit 2
+fi
+
+case "$remote_path" in
+  *'*'*|*'?'*|*'['*|*']'*|*'\'*|*[[:cntrl:]]*)
+    fail 'Remote path contains unsupported characters.'
+    ;;
+esac
+
+filename=${remote_path##*/}
+shopt -s nocasematch
+case "$filename" in
+  *.html|*.htm) is_html=true ;;
+  *.png|*.jpg|*.jpeg|*.gif|*.webp|*.heic|*.heif|*.avif|*.tif|*.tiff|*.bmp|*.svg) is_html=false ;;
+  *) fail 'Expected an HTML or image file.' ;;
+esac
+
+if $check_only; then
+  exit 0
+fi
+
+umask 077
+temp_root=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) ||
+  fail 'Could not locate the Mac temporary directory.'
+preview_dir=$(mktemp -d "${temp_root%/}/ssh-preview.XXXXXXXX" 2>/dev/null) ||
+  fail 'Could not create a temporary preview directory.'
+trap 'rm -rf -- "$preview_dir" 2>/dev/null' EXIT
+trap 'exit 1' HUP INT TERM
+
+preview="$preview_dir/$filename"
+/usr/bin/scp -s -- "$1" "$preview" >/dev/null 2>&1 ||
+  fail 'Could not copy the remote file.'
+
+open_args=()
+if $is_html; then
+  # The HTTPS handler follows the browser preference even if HTML files open in an editor.
+  browser=$(osascript -l JavaScript 2>/dev/null <<'JXA'
+ObjC.import('AppKit')
+const url = $.NSURL.URLWithString('https://example.invalid/')
+const browser = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL(url)
+ObjC.unwrap(browser.path)
+JXA
+  ) || fail 'Could not find the default browser.'
+  [[ $browser == /* ]] || fail 'Could not find the default browser.'
+  open_args=(-a "$browser")
+fi
+
+open "${open_args[@]}" "$preview" >/dev/null 2>&1 ||
+  fail 'Could not open the preview.'
+
+trap - EXIT HUP INT TERM

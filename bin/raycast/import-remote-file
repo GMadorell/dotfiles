@@ -1,0 +1,99 @@
+#!/bin/bash
+# @raycast.schemaVersion 1
+# @raycast.title Import Remote File
+# @raycast.mode silent
+# @raycast.icon 📥
+# @raycast.packageName SSH Utils
+# @raycast.description Move a remote file into a folder on this Mac
+
+source "${BASH_SOURCE[0]%/*}/.remote-file"
+
+check_import_source() {
+  local path=${1#*:}
+  case "$path" in
+    */|*/.|*/..|*[[:cntrl:]]*) return 1 ;;
+  esac
+}
+
+shell_quote() {
+  printf "'%s'" "${1//\'/\'\\\'\'}"
+}
+
+run_on_remote() {
+  /usr/bin/ssh -o BatchMode=yes -- "$host" \
+    "sh -s -- $(shell_quote "$remote_path") $1 ${2-}" <<'REMOTE'
+set -eu
+path=$1
+case "$path" in
+  '~/'*) path="$HOME/${path#??}" ;;
+esac
+[ -f "$path" ] && [ ! -L "$path" ] || exit 1
+if [ "$2" = copy ]; then
+  exec cat < "$path"
+fi
+
+# Claim the file before comparing so removal cannot delete a replacement at the original path.
+umask 077
+holding=$(mktemp -d "${path%/*}/.ssh-import.XXXXXXXX")
+held="$holding/file"
+restore() {
+  if [ -f "$held" ] && [ ! -L "$held" ] && link "$held" "$path"; then
+    rm "$held"
+  fi
+  rmdir "$holding" 2>/dev/null || :
+}
+trap restore EXIT
+trap 'exit 1' HUP INT TERM
+mv "$path" "$held"
+[ -f "$held" ] && [ ! -L "$held" ] || exit 1
+
+if command -v sha256sum >/dev/null 2>&1; then
+  digest=$(sha256sum < "$held")
+else
+  digest=$(shasum -a 256 < "$held")
+fi
+[ "${digest%% *}" = "$3" ] || exit 1
+rm "$held"
+REMOTE
+}
+
+read_ssh_target
+read_remote_source 'Import Remote File' check_import_source
+remote_path=${source#*:}
+filename=${remote_path##*/}
+
+folder=$(/usr/bin/osascript - "$source" 2>/dev/null <<'APPLESCRIPT'
+on run argv
+  try
+    set targetFolder to choose folder with prompt ¬
+      ("Move " & (item 1 of argv) & " to which folder? The SSH original will be removed after the local copy is saved.")
+    return POSIX path of targetFolder
+  on error number -128
+    return ""
+  end try
+end run
+APPLESCRIPT
+) || fail 'Could not show the destination folder picker.'
+[[ -n $folder ]] || exit 0
+destination="${folder%/}/$filename"
+[[ ! -e $destination && ! -L $destination ]] || fail 'A file with that name already exists.'
+
+umask 077
+staging=$(mktemp -d "${folder%/}/.ssh-import.XXXXXXXX" 2>/dev/null) ||
+  fail 'Could not create a private staging folder at the destination.'
+staged="$staging/file"
+trap '{ rm -f "$staged"; rmdir "$staging"; } 2>/dev/null' EXIT
+trap 'exit 1' HUP INT TERM
+chmod -N "$staging" 2>/dev/null || fail 'Could not secure the local staging folder.'
+
+run_on_remote copy > "$staged" 2>/dev/null || fail 'Could not copy the remote file.'
+digest=$(/usr/bin/shasum -a 256 < "$staged" 2>/dev/null) ||
+  fail 'Could not verify the local copy.'
+digest=${digest%% *}
+[[ $digest =~ ^[0-9a-f]{64}$ ]] || fail 'Could not verify the local copy.'
+
+# An exact hard link publishes the complete file without overwriting an existing entry.
+/bin/link "$staged" "$destination" 2>/dev/null || fail 'Could not save the file at the destination.'
+run_on_remote remove "$digest" >/dev/null 2>&1 ||
+  fail 'Local copy saved. Remote removal did not complete. Check the original folder, including hidden .ssh-import directories.'
+printf 'Moved remote file.\n'

@@ -135,6 +135,22 @@ defaults write com.googlecode.iterm2.plist LoadPrefsFromCustomFolder -bool true
 ### Video defaults
 Run `bin/macos_video_defaults` once.
 
+### SSH file previews
+
+Run from a local Mac terminal, using an alias from your SSH config.
+
+```sh
+ssh-preview 'dev-box:/tmp/build report.html'
+ssh-preview 'dev-box:/tmp/screenshot.png'
+```
+
+The command copies one file over SSH. HTML opens in your default browser, and images open in their
+associated app. Use trusted HTML reports since local pages can still make network requests. For reports
+with sibling assets, copy the full folder. For live remote apps, use SSH port forwarding.
+
+Previews stay in private temporary folders so you can reload them. To discard them, run
+`open "$(getconf DARWIN_USER_TEMP_DIR)"` and trash the `ssh-preview.*` folders you no longer need.
+
 ### IINA
 Key bindings: `Library/Application Support/com.colliderli.iina/input_conf/` (synced via `rcup`).
 Playback prefs: run `bin/iina_defaults`. It also points IINA at `~/.config/mpv` (`config/mpv`, linked by `rcup`),
@@ -158,6 +174,18 @@ isn't something you symlink into) — entries point at `~/bin/cronjobs/*`, e.g.:
 ### Raycast
 Script Commands: `bin/raycast/`. Once: Raycast Preferences → Extensions → Script Commands →
 Add Script Directory → `~/bin/raycast`.
+
+Copy an absolute remote path or a `file:///` link, then run **Preview Remote File** from Raycast
+search. If the clipboard has no supported path, paste it into the dialog that opens.
+
+To move a file, copy its absolute or `~/` remote path and run **Import Remote File**. Choose the
+destination folder in the Mac folder picker. The import preserves the filename, saves the copy
+with owner-only permissions, and removes the remote original after verifying the copy. If the
+destination name is already taken, choose a different folder.
+
+Both commands use the SSH target from `~/.config/herdr/remote-notify.json`. To choose a different
+target or set one without Herdr, put your SSH alias on one line in `~/.config/ssh-preview/host`.
+Run SSH from a terminal first if the host needs an interactive authentication or host-key prompt.
 
 ### LaunchAgents
 Per-user background jobs live in `Library/LaunchAgents/` and are symlinked into `~/Library/LaunchAgents/`

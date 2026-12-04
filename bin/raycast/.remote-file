@@ -1,0 +1,60 @@
+fail() {
+  printf '%s\n' "$1"
+  exit 1
+}
+
+read_ssh_target() {
+  local host_file="$HOME/.config/ssh-preview/host"
+  local herdr_config="$HOME/.config/herdr/remote-notify.json"
+  if [[ -f $host_file ]]; then
+    host=$(<"$host_file")
+  else
+    host=$(/usr/bin/plutil -extract target raw -expect string -o - "$herdr_config" 2>/dev/null)
+  fi
+  [[ $host =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] ||
+    fail 'Set an SSH alias in ~/.config/ssh-preview/host.'
+}
+
+source_from_text() {
+  local path=$1
+  case "$path" in
+    file://localhost/*) path=${path#file://localhost} ;;
+    file:///*) path=${path#file://} ;;
+    /*|'~/'*) printf '%s:%s' "$host" "$path"; return ;;
+    *) return 1 ;;
+  esac
+
+  path=$(/usr/bin/osascript -l JavaScript - "$path" 2>/dev/null <<'JXA'
+function run(args) {
+    const path = decodeURIComponent(args[0].split(/[?#]/, 1)[0])
+    if (/[\x00-\x1f\x7f]/.test(path)) throw new Error('Invalid file URL')
+    return path
+}
+JXA
+  ) || return 1
+  printf '%s:%s' "$host" "$path"
+}
+
+read_remote_source() {
+  local title=$1 validate=$2 clipboard reply
+  clipboard=$(/usr/bin/pbpaste 2>/dev/null)
+  if source=$(source_from_text "$clipboard") && "$validate" "$source"; then
+    return
+  fi
+
+  reply=$(/usr/bin/osascript - "$title" 2>/dev/null <<'APPLESCRIPT'
+on run argv
+  try
+    set answer to display dialog "Paste the remote path or file URL." ¬
+      default answer "" with title (item 1 of argv)
+    return text returned of answer
+  on error number -128
+    return ""
+  end try
+end run
+APPLESCRIPT
+  ) || fail 'Could not show the paste dialog.'
+  [[ -n $reply ]] || exit 0
+  source=$(source_from_text "$reply") && "$validate" "$source" ||
+    fail 'Enter a supported remote file path.'
+}
