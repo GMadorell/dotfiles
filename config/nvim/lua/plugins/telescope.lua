@@ -1,5 +1,5 @@
 return {
-  'nvim-telescope/telescope.nvim', 
+  'nvim-telescope/telescope.nvim',
   version = '*',
   dependencies = {
     'nvim-lua/plenary.nvim',
@@ -9,6 +9,12 @@ return {
   config = function()
     local builtin = require('telescope.builtin')
     local actions = require("telescope.actions")
+    local find_files = { hidden = true }
+    if vim.fn.executable('rg') == 1 then
+      find_files.find_command = function()
+        return { 'rg', '--files', '--color', 'never', '--glob', '!.git' }
+      end
+    end
 
     require("telescope").setup{
       defaults = {
@@ -17,7 +23,13 @@ return {
             ["<esc>"] = actions.close -- exit instead of going into normal mode
           },
         },
-      }
+      },
+      pickers = {
+        find_files = find_files,
+        live_grep = {
+          additional_args = { '--hidden', '--glob', '!.git' },
+        },
+      },
     }
     require("telescope").load_extension("fzf")
 
