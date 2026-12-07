@@ -30,6 +30,9 @@ validation.md
 claude/skills/synced/
 claude/skills/.trash/
 
+# Skill installed by no-mistakes
+/claude/skills/no-mistakes/
+
 # Local agent state and checkpoints
 /.codex/
 /codex/*
