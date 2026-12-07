@@ -52,8 +52,10 @@ After running `rcup`, test with: `zsh -i -c "echo OK"` (should not error)
 
 Portable Claude Code settings live in [claude/settings.json](claude/settings.json).
 Register private marketplaces in the local Claude installation. Codex's active
-configuration lives in `~/.codex/config.toml`. Merge the `[tui]` keys from
-[codex/config.example.toml](codex/config.example.toml) into it to set up the footer.
+configuration lives in `~/.codex/config.toml`. Merge the top-level
+`project_doc_max_bytes` setting and the `[tui]` keys from
+[codex/config.example.toml](codex/config.example.toml) into it. The larger
+project instruction limit lets Codex load the full Firstmate `AGENTS.md`.
 The footer shows the available usage limits once Codex has fetched them. Use
 `/status` for the context window size, token counts, and limit reset times.
 

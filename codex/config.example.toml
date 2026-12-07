@@ -1,3 +1,5 @@
+project_doc_max_bytes = 65536
+
 [tui]
 status_line = ["model-with-reasoning", "context-used", "git-branch", "current-dir", "five-hour-limit", "weekly-limit"]
 status_line_use_colors = true
