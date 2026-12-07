@@ -3,7 +3,14 @@
 
 # Zoxide setup (https://github.com/ajeetdsouza/zoxide)
 eval "$(zoxide init zsh)"
-alias cd="z"
+# An explicit -- requests native path handling for automation.
+function cd {
+  if [[ ${1-} == -- ]]; then
+    builtin cd "$@"
+  else
+    z "$@"
+  fi
+}
 
 # hstr setup - improved history
 export HSTR_CONFIG=hicolor,keywords,rawhistory
