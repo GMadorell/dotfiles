@@ -4,12 +4,23 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 notifier = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bin/herdr-remote-notify"))
 
 
 class FocusTest(unittest.IsolatedAsyncioTestCase):
+    async def test_click_brings_running_gui_forward_and_targets_its_pane(self):
+        show = notifier["show_view"]
+        clients = [{"pid": 42, "idle_time": {"secs": 0, "nanos": 0}}]
+        command = Mock(return_value=json.dumps(clients))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(show.__globals__, QUEUE=Path(tmp), command=command), \
+                patch("shutil.which", return_value="/bin/herdr"):
+            await show({"target": "box", "workspace": "remote"}, "w1:p2")
+            command.assert_any_call("/usr/bin/open", "-b", "com.github.wez.wezterm")
+            request = json.loads((Path(tmp) / "42.json").read_text())
+            self.assertEqual(request["agent_pane_id"], "w1:p2")
+
     async def test_focus_has_an_open_channel_before_click(self):
         accepted = asyncio.Queue()
         requests = asyncio.Queue()

@@ -166,9 +166,9 @@ async def show_view(config, pane_id):
         json.dump(dict(time=time.time(), workspace=config["workspace"],
                        target=config["target"], herdr=herdr, focusing=True,
                        agent_pane_id=pane_id), request)
-    destination = QUEUE / f"{pid}.json"
-    os.replace(request.name, destination)
-    return destination
+    os.replace(request.name, QUEUE / f"{pid}.json")
+    # A background WezTerm can consume the request while another app still has focus.
+    await asyncio.to_thread(command, "/usr/bin/open", "-b", "com.github.wez.wezterm")
 
 
 @asynccontextmanager
@@ -192,7 +192,6 @@ async def click_listener(config, path, panes):
                 if not match:
                     return
                 pane_id = match[2].decode()
-                destination = None
                 async with lock:
                     if pane_id not in panes:
                         return
@@ -205,15 +204,8 @@ async def click_listener(config, path, panes):
                         for result in results:
                             if isinstance(result, BaseException):
                                 raise result
-                        destination = results[1]
                 writer.write(b"ok\n")
                 await writer.drain()
-                writer.close()
-                if destination is not None:
-                    # Hidden GUI windows can suspend their status callbacks.
-                    await asyncio.sleep(0.2)
-                    if destination.exists():
-                        await asyncio.to_thread(command, "/usr/bin/open", "-b", "com.github.wez.wezterm")
             except (OSError, RuntimeError, ValueError, asyncio.TimeoutError):
                 print("Remote Herdr focus failed", file=sys.stderr, flush=True)
             finally:
