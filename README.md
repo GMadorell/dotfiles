@@ -21,10 +21,21 @@ to `SYMLINK_DIRS` in `rcrc` (e.g. `config/nvim`, see `nvim` entry).
 Some configuration files need extra work though!
 
 ### Zsh
-`~/.zshrc` forwards to `config/zsh/init.zsh`, which is synced as a single directory to
-`~/.config/zsh/` via `SYMLINK_DIRS`. See [the Zsh configuration guide](config/zsh/AGENTS.md).
 
-After running `rcup`, test with: `zsh -i -c "echo OK"` (should not error)
+`~/.zshrc` forwards to [`config/zsh/init.zsh`](config/zsh/init.zsh). The `zsh` entry in
+`SYMLINK_DIRS` makes `rcup` link the whole directory at `~/.config/zsh`, so new module
+files appear there without rerunning `rcup`.
+
+Install Oh My Zsh first. Antidote requires Zsh 5.4.2+ and Git 2.29+. On macOS or
+Linux, install and verify the [pinned plugins](config/zsh/plugins.txt) after
+`rcup` or a pin change.
+
+```sh
+zsh ~/.config/zsh/install-plugins.zsh && zsh -ic 'whence -w zvm_init'
+```
+
+New shells load plugins locally. Without the generated loader, Escape still works
+with Zsh’s built-in vi mode. See the [Zsh configuration guide](config/zsh/AGENTS.md).
 
 ### Codex and Claude Code
 
