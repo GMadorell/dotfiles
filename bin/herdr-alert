@@ -136,6 +136,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--socket", default="")
     parser.add_argument("--workspace")
+    parser.add_argument("--remote", action="store_true")
     parser.add_argument("--group", required=True)
     parser.add_argument("--execute", required=True)
     args = parser.parse_args()
@@ -145,7 +146,8 @@ def main():
         return 0
 
     pane_id = event.get("pane_id")
-    pane = herdr_get(args.socket, "pane", pane_id)
+    remote = args.remote or args.workspace is not None
+    pane = {} if remote and event.get("agent") else herdr_get(args.socket, "pane", pane_id)
     agent_id = event.get("agent") or pane.get("agent")
     check_completion = agent_id == "codex" and event["agent_status"] in {"idle", "done"}
     if check_completion:
@@ -155,14 +157,20 @@ def main():
         # A screen redraw can briefly look like a completed Codex turn.
         time.sleep(2)
 
-    outer = args.workspace or wezterm_workspace()
-    display_outer = "Main" if outer == "default" else clean(outer)
-    workspace = herdr_get(args.socket, "workspace", pane.get("workspace_id") or event.get("workspace_id"))
-    tab = herdr_get(args.socket, "tab", pane.get("tab_id"))
-    title, subtitle, message = banner(event, pane, display_outer or "Local Herdr",
-                                      workspace.get("label"), tab.get("label"))
     status = "blocked" if event["agent_status"] == "blocked" else "done"
-    badge = artwork(outer or workspace.get("label") or "local", status)
+    if remote:
+        agent = AGENT_NAMES.get(agent_id, "Agent")
+        title = f"{agent} needs input" if status == "blocked" else f"{agent} finished"
+        subtitle, message = "Remote Herdr", "Open in WezTerm"
+        badge = artwork(args.workspace or payload.get("workspace") or "remote", status)
+    else:
+        outer = wezterm_workspace()
+        display_outer = "Main" if outer == "default" else clean(outer)
+        workspace = herdr_get(args.socket, "workspace", pane.get("workspace_id") or event.get("workspace_id"))
+        tab = herdr_get(args.socket, "tab", pane.get("tab_id"))
+        title, subtitle, message = banner(event, pane, display_outer or "Local Herdr",
+                                          workspace.get("label"), tab.get("label"))
+        badge = artwork(outer or workspace.get("label") or "local", status)
     # NSUserDefaults treats unescaped leading punctuation as property-list syntax.
     command = ["terminal-notifier", "-title", "\\" + title, "-subtitle", "\\" + subtitle,
                "-message", "\\" + message, "-group", args.group, "-execute", args.execute]

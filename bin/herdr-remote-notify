@@ -3,12 +3,15 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
 import shlex
 import shutil
+import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -87,50 +90,149 @@ async def subscribe(path, subscriptions):
         yield events()
 
 
-def notify(path, workspace, agent):
+def notify(path, config, agent):
     pane_id = agent["pane_id"]
     if not re.fullmatch(r"[A-Za-z0-9:_-]+", pane_id):
         raise ValueError("Invalid Herdr pane ID")
-    execute = shlex.join((str(Path(__file__).resolve()), "--focus", pane_id))
-    command(str(HOME / "bin/herdr-alert"), "--socket", path, "--workspace", workspace,
+    execute = (shlex.join(("/usr/bin/printf", "%s\\n", "focus " + pane_id)) + " | "
+               + shlex.join(("/usr/bin/nc", "-w", "10", "-U", str(click_socket(config))))
+               + " >/dev/null")
+    command(str(HOME / "bin/herdr-alert"), "--socket", path, "--remote",
             "--group", "herdr-remote-" + pane_id, "--execute=" + execute,
-            input_text=json.dumps(agent))
+            input_text=json.dumps({"data": agent, "workspace": config["workspace"]}))
 
 
-def focus(config, pane_id):
-    if not re.fullmatch(r"[A-Za-z0-9:_-]+", pane_id):
-        raise ValueError("Invalid Herdr pane ID")
-    herdr = shutil.which("herdr")
-    if not herdr:
-        raise RuntimeError("Cannot find the local Herdr executable")
+def click_socket(config):
+    key = json.dumps([config["target"], config["workspace"]]).encode()
+    return QUEUE / ("click-" + sha256(key).hexdigest()[:16] + ".sock")
 
-    response = decode(remote_command(config["target"], "pane", "get", pane_id))
-    if "result" not in response:
-        raise RuntimeError("Remote Herdr did not find the target pane")
-    command("/usr/bin/open", "-b", "com.github.wez.wezterm")
+
+@asynccontextmanager
+async def focus_channel(path):
+    # Herdr serves one request per connection. Opening the SSH channel early
+    # lets SSH negotiate forwarding before the click arrives.
+    async def connect():
+        return await asyncio.open_unix_connection(path, limit=2**20)
+
+    reader, writer = await connect()
+
+    async def select(pane_id):
+        nonlocal reader, writer
+        for attempt in range(2):
+            current_reader, current_writer = reader, writer
+            reader, writer = await connect()
+            try:
+                payload = {"id": "click", "method": "agent.focus", "params": {"target": pane_id}}
+                current_writer.write((json.dumps(payload) + "\n").encode())
+                await current_writer.drain()
+                decode(await asyncio.wait_for(current_reader.readline(), 5))
+                return
+            except ConnectionError:
+                if attempt:
+                    raise
+            finally:
+                current_writer.close()
+
+    try:
+        yield select
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
+def gui_pid():
     for attempt in range(10):
         try:
             clients = json.loads(command("wezterm", "cli", "--no-auto-start",
                                          "list-clients", "--format", "json"))
             if clients:
-                break
+                return min(clients, key=lambda client: tuple(client["idle_time"][unit]
+                           for unit in ("secs", "nanos")))["pid"]
         except RuntimeError:
             if attempt == 9:
                 raise
+        if attempt == 0:
+            command("/usr/bin/open", "-b", "com.github.wez.wezterm")
         time.sleep(0.3)
-    else:
-        raise RuntimeError("WezTerm did not report a GUI client")
+    raise RuntimeError("WezTerm did not report a GUI client")
 
-    pid = min(clients, key=lambda client: tuple(client["idle_time"][unit] for unit in ("secs", "nanos")))["pid"]
-    QUEUE.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+async def show_view(config, pane_id):
+    pid = await asyncio.to_thread(gui_pid)
+    herdr = shutil.which("herdr")
+    if not herdr:
+        raise RuntimeError("Cannot find the local Herdr executable")
     with tempfile.NamedTemporaryFile(mode="w", dir=QUEUE, delete=False) as request:
         json.dump(dict(time=time.time(), workspace=config["workspace"],
-                       target=config["target"], herdr=herdr,
+                       target=config["target"], herdr=herdr, focusing=True,
                        agent_pane_id=pane_id), request)
-    os.replace(request.name, QUEUE / f"{pid}.json")
+    destination = QUEUE / f"{pid}.json"
+    os.replace(request.name, destination)
+    return destination
 
 
-async def watch_session(path, workspace):
+@asynccontextmanager
+async def click_listener(config, path, panes):
+    QUEUE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = QUEUE.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_mode & 0o077):
+        raise PermissionError("Herdr notification directory must be owner-private")
+    lock = asyncio.Lock()
+    endpoint = click_socket(config)
+    async with focus_channel(path) as select:
+        handlers = set()
+
+        async def handle(reader, writer):
+            task = asyncio.current_task()
+            handlers.add(task)
+            try:
+                line = await asyncio.wait_for(reader.readline(), 2)
+                match = re.fullmatch(rb"(focus|select) ([A-Za-z0-9:_-]+)\n", line)
+                if not match:
+                    return
+                pane_id = match[2].decode()
+                destination = None
+                async with lock:
+                    if pane_id not in panes:
+                        return
+                    if match[1] == b"select":
+                        await select(pane_id)
+                    else:
+                        # A new view repeats selection once its Herdr client attaches.
+                        results = await asyncio.gather(select(pane_id), show_view(config, pane_id),
+                                                       return_exceptions=True)
+                        for result in results:
+                            if isinstance(result, BaseException):
+                                raise result
+                        destination = results[1]
+                writer.write(b"ok\n")
+                await writer.drain()
+                writer.close()
+                if destination is not None:
+                    # Hidden GUI windows can suspend their status callbacks.
+                    await asyncio.sleep(0.2)
+                    if destination.exists():
+                        await asyncio.to_thread(command, "/usr/bin/open", "-b", "com.github.wez.wezterm")
+            except (OSError, RuntimeError, ValueError, asyncio.TimeoutError):
+                print("Remote Herdr focus failed", file=sys.stderr, flush=True)
+            finally:
+                writer.close()
+                handlers.discard(task)
+
+        server = await asyncio.start_unix_server(handle, endpoint, limit=256)
+        try:
+            endpoint.chmod(0o600)
+            async with server:
+                yield
+        finally:
+            endpoint.unlink(missing_ok=True)
+            for task in handlers:
+                task.cancel()
+            await asyncio.gather(*handlers, return_exceptions=True)
+
+
+async def watch_session(path, config):
     loop = asyncio.get_running_loop()
     failed = loop.create_future()
     panes = {}
@@ -175,7 +277,7 @@ async def watch_session(path, workspace):
                     elif status != "blocked":
                         continue
                     try:
-                        await asyncio.to_thread(notify, path, workspace, data)
+                        await asyncio.to_thread(notify, path, config, data)
                     except (RuntimeError, OSError, ValueError):
                         print("Could not display remote Herdr notification", file=sys.stderr, flush=True)
         except HerdrAPIError as error:
@@ -224,7 +326,8 @@ async def watch_session(path, workspace):
         topology = start(watch_topology(events))
         sleep = start(sleep_watch())
         try:
-            await failed
+            async with click_listener(config, path, panes):
+                await failed
         finally:
             tasks = [topology, sleep, *panes.values()]
             for task in tasks:
@@ -257,14 +360,15 @@ async def watch(config):
                         await asyncio.sleep(0.2)
                     else:
                         raise ConnectionError("SSH tunnel setup timed out")
-                    await watch_session(str(path), config["workspace"])
+                    await watch_session(str(path), config)
                 finally:
                     if tunnel.returncode is None:
                         tunnel.terminate()
                     await tunnel.wait()
         except (OSError, RuntimeError, ValueError, KeyError, asyncio.TimeoutError) as error:
             message = ("Remote Herdr connection timed out"
-                       if isinstance(error, asyncio.TimeoutError) else str(error))
+                       if isinstance(error, asyncio.TimeoutError)
+                       else f"Remote Herdr connection failed ({type(error).__name__})")
             if message != last_error:
                 print(message, file=sys.stderr, flush=True)
                 last_error = message
@@ -278,13 +382,20 @@ def main():
     if len(sys.argv) == 1 and not CONFIG.exists():
         return
     config = json.loads(CONFIG.read_text())
-    if len(sys.argv) == 3 and sys.argv[1] == "--focus":
-        focus(config, sys.argv[2])
-    elif len(sys.argv) == 3 and sys.argv[1] == "--select":
+    if len(sys.argv) == 3 and sys.argv[1] in {"--focus", "--select"}:
         pane_id = sys.argv[2]
         if not re.fullmatch(r"[A-Za-z0-9:_-]+", pane_id):
-            raise ValueError("Invalid Herdr pane ID")
-        decode(remote_command(config["target"], "agent", "focus", pane_id))
+            sys.exit("Invalid Herdr pane ID")
+        try:
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(15)
+                client.connect(str(click_socket(config)))
+                client.sendall(f"{sys.argv[1][2:]} {pane_id}\n".encode())
+                with client.makefile("rb") as reply:
+                    if reply.readline() != b"ok\n":
+                        sys.exit("Remote Herdr focus failed")
+        except OSError:
+            sys.exit("Remote Herdr watcher unavailable")
     elif len(sys.argv) == 1:
         asyncio.run(watch(config))
     else:

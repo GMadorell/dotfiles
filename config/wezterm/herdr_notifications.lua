@@ -3,17 +3,11 @@ local mux = wezterm.mux
 local request_path = wezterm.home_dir .. "/.local/state/herdr-wezterm/"
   .. wezterm.procinfo.pid() .. ".json"
 local remote_notifier = wezterm.home_dir .. "/bin/herdr-remote-notify"
-local last_check
 local pending
 local remote_selection
 
 local function read_request()
   local now = os.time()
-  if last_check == now then
-    return
-  end
-  last_check = now
-
   -- Claim by rename so a new click can publish while this one is read.
   local claimed = request_path .. ".reading"
   if not os.rename(request_path, claimed) then
@@ -42,7 +36,7 @@ local function remote_pane(request)
           local argv = process and process.argv
           if argv and process.executable:match("/herdr$")
               and argv[2] == "--remote" and argv[3] == request.target and argv[4] == nil then
-            return pane
+            return pane, pane:is_alt_screen_active()
           end
         end
       end
@@ -63,21 +57,23 @@ end
 local function check_request(gui_window, active_pane)
   local request = read_request()
   if request then
+    remote_selection = nil
     local pane
     if type(request.pane_id) == "number" then
       pane = mux.get_pane(request.pane_id)
     elseif type(request.workspace) == "string" and type(request.target) == "string"
         and type(request.herdr) == "string" and type(request.agent_pane_id) == "string"
         and request.agent_pane_id:match("^[A-Za-z0-9:_-]+$") then
-      pane = remote_pane(request)
-      if pane then
+      local attached
+      pane, attached = remote_pane(request)
+      if pane and not (attached and request.focusing) then
         remote_selection = { pane = pane, agent_pane_id = request.agent_pane_id, deadline = os.time() + 30 }
       end
     end
     if pane then
       local window = pane:window()
       pane:activate()
-      pending = { window = window, pane_id = pane:pane_id(), deadline = os.time() + 5 }
+      pending = { window = window, deadline = os.time() + 5 }
       local workspace = window:get_workspace()
       if gui_window:active_workspace() ~= workspace then
         gui_window:perform_action(wezterm.action.SwitchToWorkspace({ name = workspace }), active_pane)
@@ -100,7 +96,6 @@ local function check_request(gui_window, active_pane)
     local ok, window = pcall(function() return pending.window:gui_window() end)
     if ok and window then
       window:focus()
-      wezterm.log_info("Herdr notification selected WezTerm pane " .. pending.pane_id)
       pending = nil
     elseif os.time() >= pending.deadline then
       pending = nil
