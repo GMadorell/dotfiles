@@ -19,6 +19,7 @@ Load [installation and upstream guides](githuman-upstream.md) when the CLI is mi
    Stop the owned listener when the review is complete and there is no further round planned.
 
 Use the printed URL when the reviewer can reach it.
-If the reviewer needs remote access, use the private access method supplied for the session and preserve the `/ask/<id>` path and query string.
-If the reviewer has SSH access to the review host, local port forwarding is another option.
-Give the reachable browser URL on its own line.
+For remote access, use the session’s private access method or SSH port forwarding. Change only the scheme and authority of the printed URL. Preserve the full `/ask/<id>` path and query string.
+Before sharing, take the ID from the link you will send and verify that `GET /api/asks/<id>` on the local listener returns the intended `reviewId`.
+Put the link on its own line. In chat that renders Markdown links, use a short link label with the full URL as its target so terminal wrapping does not split a raw URL.
+If GitHuman reports a missing session, compare the ID in the reviewer’s address bar with the full ID printed by the CLI before recreating the ask.
