@@ -7,13 +7,13 @@ Attach the exact review ID to keep other reviews’ comments and todos out of th
 GITHUMAN_DB_PATH="$review_db" githuman ask "$message" --review "$review_id" --host 127.0.0.1 --port "$review_port" --no-open --no-https
 ```
 
-- Keep the command attached to the current session or use a tracked execution handle with readable output.
-  Share the reachable `/ask/<id>` URL using the browser review guidance.
-  Plain output prints this URL immediately.
-  The tested release suppresses the initial URL in `--json` mode.
+- Start every feedback round, including a rearm, with a tracked command whose output you can collect. Share the reachable `/ask/<id>` link in a progress update so the reviewer can act while you wait.
+  Plain output prints the link immediately. The tested release suppresses the initial URL in `--json` mode.
 - Have the reviewer leave inline comments or todos and click **Continue assistant** on the ask page.
-  Setting the review status alone does not release the command.
-  After the click, the command returns the new comments and todos and any review status change.
+  This releases the waiting command with the new comments, todos, and any review status change. Setting the review status alone leaves the command waiting.
+- Keep the turn active and wait for the command to finish, then read the result. A running command or the browser’s `ready_for_agent` status does not by itself resume an assistant turn.
+  End the turn while feedback is pending only if a verified completion notification will resume the same assistant with this ask’s identifiers, or the user requests a pause.
+  Acknowledge receipt after reading the feedback, including when there are no comments or todos.
 - For structured recovery, check `GET /api/asks/<ask-id>` on the same local listener for `ready_for_agent`, then read `GET /api/asks/<ask-id>/feedback`.
   This also works if the CLI wait was interrupted while the separate server stayed up.
   To recover comments that predate the ask, use `GITHUMAN_DB_PATH="$review_db" githuman export "$review_id" --no-snippets` in the same snapshot.
