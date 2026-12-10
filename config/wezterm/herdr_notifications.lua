@@ -27,15 +27,30 @@ local function read_request()
   end
 end
 
-local function remote_pane(request)
+local function has_remote_client(process, target)
+  if not process then return false end
+  local argv = process.argv
+  if argv and process.executable:match("/herdr$")
+      and argv[2] == "--remote" and argv[3] == target and argv[4] == nil then
+    return true
+  end
+  -- Terminal launchers can own the foreground process group while Herdr runs as a child.
+  for _, child in pairs(process.children or {}) do
+    if has_remote_client(child, target) then return true end
+  end
+  return false
+end
+
+local function remote_pane(request, active_pane)
+  if active_pane:window():get_workspace() == request.workspace
+      and has_remote_client(active_pane:get_foreground_process_info(), request.target) then
+    return active_pane, active_pane:is_alt_screen_active()
+  end
   for _, window in ipairs(mux.all_windows()) do
     if window:get_workspace() == request.workspace then
       for _, tab in ipairs(window:tabs()) do
         for _, pane in ipairs(tab:panes()) do
-          local process = pane:get_foreground_process_info()
-          local argv = process and process.argv
-          if argv and process.executable:match("/herdr$")
-              and argv[2] == "--remote" and argv[3] == request.target and argv[4] == nil then
+          if has_remote_client(pane:get_foreground_process_info(), request.target) then
             return pane, pane:is_alt_screen_active()
           end
         end
@@ -65,7 +80,7 @@ local function check_request(gui_window, active_pane)
         and type(request.herdr) == "string" and type(request.agent_pane_id) == "string"
         and request.agent_pane_id:match("^[A-Za-z0-9:_-]+$") then
       local attached
-      pane, attached = remote_pane(request)
+      pane, attached = remote_pane(request, active_pane)
       if pane and not (attached and request.focusing) then
         remote_selection = { pane = pane, agent_pane_id = request.agent_pane_id, deadline = os.time() + 30 }
       end

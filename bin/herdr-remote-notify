@@ -140,6 +140,11 @@ async def focus_channel(path):
         await writer.wait_closed()
 
 
+def activate_wezterm(pid=None):
+    args = [str(pid)] if pid is not None else []
+    command("/usr/bin/osascript", "-l", "JavaScript", str(HOME / "bin/herdr-activate-wezterm.js"), *args)
+
+
 def gui_pid():
     for attempt in range(10):
         try:
@@ -152,7 +157,7 @@ def gui_pid():
             if attempt == 9:
                 raise
         if attempt == 0:
-            command("/usr/bin/open", "-b", "com.github.wez.wezterm")
+            activate_wezterm()
         time.sleep(0.3)
     raise RuntimeError("WezTerm did not report a GUI client")
 
@@ -168,7 +173,7 @@ async def show_view(config, pane_id):
                        agent_pane_id=pane_id), request)
     os.replace(request.name, QUEUE / f"{pid}.json")
     # A background WezTerm can consume the request while another app still has focus.
-    await asyncio.to_thread(command, "/usr/bin/open", "-b", "com.github.wez.wezterm")
+    await asyncio.to_thread(activate_wezterm, pid)
 
 
 @asynccontextmanager
@@ -256,18 +261,20 @@ async def watch_session(path, config):
                         saw_work = False
                         if not worked:
                             continue
-                        try:
-                            async with api(path, "agent.get", {"target": pane_id}) as (_, result):
-                                agent = result["agent"]
-                            if agent.get("completion_seq") != agent["state_change_seq"]:
-                                continue
-                        except HerdrAPIError as error:
-                            if str(error) in {"not_found", "agent_not_found", "pane_not_found"}:
-                                continue
-                            raise
-                        check_awake()
                     elif status != "blocked":
                         continue
+                    try:
+                        async with api(path, "agent.get", {"target": pane_id}) as (_, result):
+                            agent = result["agent"]
+                    except HerdrAPIError as error:
+                        if str(error) in {"not_found", "agent_not_found", "pane_not_found"}:
+                            continue
+                        raise
+                    if agent.get("tokens", {}).get("fm_role") == "crewmate":
+                        continue
+                    if status != "blocked" and agent.get("completion_seq") != agent["state_change_seq"]:
+                        continue
+                    check_awake()
                     try:
                         await asyncio.to_thread(notify, path, config, data)
                     except (RuntimeError, OSError, ValueError):

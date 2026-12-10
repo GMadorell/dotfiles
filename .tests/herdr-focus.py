@@ -17,7 +17,8 @@ class FocusTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(show.__globals__, QUEUE=Path(tmp), command=command), \
                 patch("shutil.which", return_value="/bin/herdr"):
             await show({"target": "box", "workspace": "remote"}, "w1:p2")
-            command.assert_any_call("/usr/bin/open", "-b", "com.github.wez.wezterm")
+            command.assert_any_call("/usr/bin/osascript", "-l", "JavaScript", str(notifier["HOME"] / "bin/herdr-activate-wezterm.js"), "42")
+            self.assertNotIn("/usr/bin/open", [call.args[0] for call in command.call_args_list])
             request = json.loads((Path(tmp) / "42.json").read_text())
             self.assertEqual(request["agent_pane_id"], "w1:p2")
 

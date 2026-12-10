@@ -20,7 +20,7 @@ if [[ "${wezterm_socket##*/}" =~ ^gui-sock-[0-9]+$ && "$wezterm_pane" =~ ^[0-9]+
   "$jq" -n --argjson pane_id "$wezterm_pane" '{pane_id: $pane_id, time: now}' >"$request"
   mv -f "$request" "$queue/$gui_pid.json"
 fi
-"${SMART_NOTIFY_OPEN:-/usr/bin/open}" -b com.github.wez.wezterm
+/usr/bin/osascript -l JavaScript "$HOME/bin/herdr-activate-wezterm.js" "${gui_pid:-}"
 
 # A server can outlive the CLI installed at its original executable path.
 server_status=$("$herdr" status server 2>/dev/null || true)

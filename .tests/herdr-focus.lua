@@ -12,7 +12,10 @@ local reselected, activated, spawned, focused = 0, 0, 0, 0
 local wezterm = package.loaded.wezterm
 local window, pane = {}, {}
 function pane:get_foreground_process_info()
-  return { executable = "/bin/herdr", argv = { "herdr", "--remote", "box" } }
+  if not has_view then return end
+  return { executable = "/bin/bash", argv = { "bash", "attach.sh" }, children = {
+    [42] = { executable = "/bin/herdr", argv = { "herdr", "--remote", "box" }, children = {} },
+  } }
 end
 function pane:is_alt_screen_active() return attached end
 function pane:window() return window end

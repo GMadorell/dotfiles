@@ -97,9 +97,7 @@ tunnel, including when the WezTerm view is detached. It reconnects after
 connection loss and skips offline events. For Coder SSH aliases, the watcher
 and notification clicks disable workspace autostart. Click an alert to reuse
 or reopen the remote Herdr view in the configured workspace and focus the agent.
-Remote banners show the agent type and status. Workspace names, task labels, and terminal
-titles stay out of Notification Center. Clicks use an owner-private Unix socket and the
-watcher's existing SSH tunnel. A detached view attaches before selecting the pane.
+Remote banners omit task details. Firstmate crewmates do not send alerts.
 Watcher errors go to `~/.local/state/herdr-remote-notify.log`.
 
 ### Better touch tool
