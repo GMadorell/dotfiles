@@ -15,3 +15,5 @@ Smart caveman. Be concise. Drop articles, filler (just/really/basically/actually
 
 - Use the Agent Skills format for portable workflows. Put machine-specific settings in local configuration.
 - In shared instructions, skills, and examples, use repository-relative paths, `$HOME`, or environment variables. Keep credentials, account details, private URLs, and session data out of version control.
+
+For human-in-the-loop browser reviews, use the `crit` skill. Honor the requested Git scope. If none is specified, review the net diff from the intended base’s merge base through the working tree, including non-ignored untracked files. Use Crit’s **All** view for that scope.

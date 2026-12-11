@@ -8,12 +8,12 @@ if [[ -z "$ZSH_CONFIG" ]]; then
   return 1
 fi
 
-# Minimal oh-my-zsh setup (ZSH_THEME, plugins, HIST settings)
+# Oh My Zsh core setup
 export ZSH="${ZSH:-$HOME/.oh-my-zsh}"
 export ZSH_THEME=""
 export ZSH_DISABLE_COMPFIX=true
 export DISABLE_MAGIC_FUNCTIONS=true
-plugins=(zsh-autosuggestions zsh-syntax-highlighting)
+plugins=()
 
 # Load secrets if available
 [ -f ~/.secrets ] && source ~/.secrets
@@ -66,5 +66,5 @@ source "$ZSH/oh-my-zsh.sh"
 [ -f "$ZSH_CONFIG"/modules/services/cloud.zsh ] && source "$ZSH_CONFIG"/modules/services/cloud.zsh
 [ -f "$ZSH_CONFIG"/modules/services/tools.zsh ] && source "$ZSH_CONFIG"/modules/services/tools.zsh
 
-# Must be last
-[ -f "$ZSH_CONFIG"/modules/shell-final.zsh ] && source "$ZSH_CONFIG"/modules/shell-final.zsh
+# Final startup phase. Add new modules above this handoff.
+source "$ZSH_CONFIG/modules/shell-final.zsh"

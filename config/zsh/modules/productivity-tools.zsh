@@ -24,7 +24,6 @@ hstr_no_tiocsti() {
   zle redisplay
 }
 zle -N hstr_no_tiocsti
-bindkey -M viins '^R' hstr_no_tiocsti
 
 # broot function (file tree browser)
 # This function starts broot and executes the command it produces
